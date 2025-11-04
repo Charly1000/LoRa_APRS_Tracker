@@ -88,7 +88,10 @@ namespace LoRa_Utils {
             case 1: loraCountryFreq = "POLAND"; break;
             case 2: loraCountryFreq = "UK"; break;
         }
-        String currentLoRainfo = "LoRa ";
+        // Memory optimization: Pre-allocate string to reduce heap fragmentation
+        String currentLoRainfo;
+        currentLoRainfo.reserve(80); // Reserve space for complete string
+        currentLoRainfo = "LoRa ";
         currentLoRainfo += loraCountryFreq;
         currentLoRainfo += " / Freq: ";
         currentLoRainfo += String(currentLoRaType->frequency);

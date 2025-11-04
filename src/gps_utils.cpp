@@ -61,6 +61,15 @@ float       bearing         = 0;
 
 bool        gpsIsActive     = true;
 
+// GPS data cache to avoid redundant calculations
+struct GPSCache {
+    double lat = 0.0;
+    double lng = 0.0;
+    double heading = 0.0;
+    uint32_t timestamp = 0;
+    bool valid = false;
+} static gpsCache;
+
 
 namespace GPS_Utils {
 
@@ -100,8 +109,32 @@ namespace GPS_Utils {
     }
 
     void calculateDistanceTraveled() {
-        currentHeading  = gps.course.deg();
-        lastTxDistance  = TinyGPSPlus::distanceBetween(gps.location.lat(), gps.location.lng(), lastTxLat, lastTxLng);
+        // Performance optimization: Only calculate if GPS data is actually updated
+        if (!gps.location.isUpdated()) {
+            return; // No new GPS data, skip calculation
+        }
+
+        double newLat = gps.location.lat();
+        double newLng = gps.location.lng();
+
+        // Quick check: Has position significantly changed? (Skip calculation if < ~1m)
+        if (gpsCache.valid &&
+            abs(newLat - gpsCache.lat) < 0.00001 &&
+            abs(newLng - gpsCache.lng) < 0.00001) {
+            return; // Position unchanged, no need to recalculate
+        }
+
+        // Update cache
+        gpsCache.lat = newLat;
+        gpsCache.lng = newLng;
+        gpsCache.heading = gps.course.deg();
+        gpsCache.timestamp = millis();
+        gpsCache.valid = true;
+
+        // Perform calculations with cached values
+        currentHeading = gpsCache.heading;
+        lastTxDistance = TinyGPSPlus::distanceBetween(newLat, newLng, lastTxLat, lastTxLng);
+
         if (lastTx >= txInterval) {
             if (lastTxDistance > currentSmartBeaconValues.minTxDist) {
                 sendUpdate = true;

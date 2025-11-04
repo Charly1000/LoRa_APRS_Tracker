@@ -44,23 +44,62 @@ SmartBeaconValues   smartBeaconSettings[3] = {
 
 namespace SMARTBEACON_Utils {
 
+    // Hysteresis state to prevent interval flapping at thresholds
+    enum SpeedState { STATE_SLOW, STATE_MEDIUM, STATE_FAST };
+    static SpeedState lastSpeedState = STATE_MEDIUM;
+    static const int SPEED_HYSTERESIS = 2; // km/h hysteresis band
+
     void checkSettings(byte index) {
         if (smartBeaconSettingsIndex != index) {
             currentSmartBeaconValues = smartBeaconSettings[index];
             smartBeaconSettingsIndex = index;
+            lastSpeedState = STATE_MEDIUM; // Reset state on settings change
         }
     }
 
     void checkInterval(int speed) {
-        if (smartBeaconActive) {
-            if (speed < currentSmartBeaconValues.slowSpeed) {
-                txInterval = currentSmartBeaconValues.slowRate * 1000;
-            } else if (speed > currentSmartBeaconValues.fastSpeed) {
-                txInterval = currentSmartBeaconValues.fastRate * 1000;
-            } else {
-                txInterval = min(currentSmartBeaconValues.slowRate, currentSmartBeaconValues.fastSpeed * currentSmartBeaconValues.fastRate / speed) * 1000;
-            }
+        if (!smartBeaconActive) return;
+
+        // Get thresholds
+        int slowThreshold = currentSmartBeaconValues.slowSpeed;
+        int fastThreshold = currentSmartBeaconValues.fastSpeed;
+
+        // Apply hysteresis to prevent rapid state changes at boundaries
+        switch(lastSpeedState) {
+            case STATE_SLOW:
+                if (speed < slowThreshold + SPEED_HYSTERESIS) {
+                    txInterval = currentSmartBeaconValues.slowRate * 1000UL;
+                    return;
+                }
+                lastSpeedState = STATE_MEDIUM;
+                break;
+
+            case STATE_FAST:
+                if (speed > fastThreshold - SPEED_HYSTERESIS) {
+                    txInterval = currentSmartBeaconValues.fastRate * 1000UL;
+                    return;
+                }
+                lastSpeedState = STATE_MEDIUM;
+                break;
+
+            case STATE_MEDIUM:
+                if (speed < slowThreshold - SPEED_HYSTERESIS) {
+                    lastSpeedState = STATE_SLOW;
+                    txInterval = currentSmartBeaconValues.slowRate * 1000UL;
+                    return;
+                } else if (speed > fastThreshold + SPEED_HYSTERESIS) {
+                    lastSpeedState = STATE_FAST;
+                    txInterval = currentSmartBeaconValues.fastRate * 1000UL;
+                    return;
+                }
+                break;
         }
+
+        // Medium speed range: Use interpolation with float for accuracy
+        float intervalFloat = static_cast<float>(currentSmartBeaconValues.fastSpeed) *
+                             currentSmartBeaconValues.fastRate / speed;
+        txInterval = min(currentSmartBeaconValues.slowRate,
+                        static_cast<int>(intervalFloat)) * 1000UL;
     }
 
     void checkFixedBeaconTime() {
